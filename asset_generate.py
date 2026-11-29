@@ -1115,7 +1115,7 @@ class NodeLint:
 # ---------- the Claude Code CLI on this PC (the owner's subscription) ----------
 CLAUDE_MODEL = "sonnet"   # OLMUSE_GEN_CLAUDE_MODEL; never fable
 CLAUDE_SLOTS = 2          # OLMUSE_GEN_CLAUDE_SLOTS: CLI calls at once
-CLAUDE_CHECK_TIMEOUT = 20
+CLAUDE_CHECK_TIMEOUT = 60
 # What the CLI is given of the API's environment: enough for Windows, the user's home (where it keeps its sign-in)
 # and a proxy. No key, token or switch of this server or of a Claude session around it goes through.
 CLAUDE_ENV_KEEP = ("PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "USERPROFILE", "HOMEDRIVE",
@@ -1196,7 +1196,12 @@ class ClaudeCli:
             said = json.loads(done.stdout.decode("utf-8", "replace"))
             method = str(said.get("authMethod") or "")
             self.ok = said.get("loggedIn") is True and "api" not in method.lower() and "key" not in method.lower()
-        except (OSError, subprocess.TimeoutExpired, ValueError, AttributeError):
+        except subprocess.TimeoutExpired:
+            # A slow start (several calls starting the CLI at once can take it near 20 s) says nothing about the
+            # sign-in: the lane stays as it was.
+            log.warning("claude auth status took over %d seconds; the Claude CLI lane stays %s",
+                        CLAUDE_CHECK_TIMEOUT, "on" if self.ok else "off")
+        except (OSError, ValueError, AttributeError):
             self.ok = False
         return self.ok
 
@@ -1212,6 +1217,22 @@ class ClaudeCli:
             process.communicate(timeout=5)
 
     def ask(self, call, prompt: str, schema: dict) -> dict:
+        """One call. A call that reads as signed out is told apart from a passing failure (several CLIs refreshing
+        the sign-in at once, a 401 from a busy moment): `claude auth status` is asked, and when it says signed in
+        the lane stays on and the call is made once more. What the CLI said goes to the log, scrubbed."""
+        try:
+            return self._once(call, prompt, schema)
+        except sb.ModelError as exc:
+            if exc.key != "claudecli_auth":
+                raise
+            log.warning("the Claude CLI read as signed out: %s", str(exc.fields.get("detail") or "")[:200])
+            if not self.check():
+                raise
+            log.warning("claude auth status says signed in; the call is made once more")
+            time.sleep(3)
+            return self._once(call, prompt, schema)
+
+    def _once(self, call, prompt: str, schema: dict) -> dict:
         began = time.monotonic()
         if not self.slots.acquire(timeout=max(0.0, call.timeout)):
             raise sb.ModelError("claudecli_conn", detail="every CLI slot stayed busy")
