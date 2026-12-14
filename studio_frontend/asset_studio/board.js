@@ -331,7 +331,7 @@
     if (kind === 'asset' && data) {
       const one = (v, rank) => {
         if (isLegacy(v) || !v.key) return;
-        const job = v.engine === 'nkido' && v.job ? v.job : null;
+        const job = (v.engine === 'nkido' || v.engine === 'walzer') && v.job ? v.job : null;
         out.push({ sha: v.sha256 || null, key: v.key, size: +v.bytes || 0, rank, job, stem: null });
         for (const s of v.stems || []) {
           if (!s || !s.key) continue;

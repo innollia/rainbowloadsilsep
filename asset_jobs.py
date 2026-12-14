@@ -403,7 +403,8 @@ class GenJobs:
 
     def __init__(self, store: GenStore, *, ledger=None, model=None, engine=None, measure=None, renders=None,
                  temp=None, limits: Limits | None = None, model_name: str = "", clock=time.time, sleep=time.sleep,
-                 free=None, workers: int = GEN_WORKERS, autostart: bool = True, claude=None, claude_accounts=()):
+                 free=None, workers: int = GEN_WORKERS, autostart: bool = True, claude=None, claude_accounts=(),
+                 walzer=None):
         self.store, self.ledger, self.model, self.engine, self.measure = store, ledger, model, engine, measure
         # The Claude CLI lane: accounts whose email is on the list are made by `claude` (asset_generate.ClaudeCli),
         # on the owner's subscription, and never reach the ledger. Their rows are cls 'cc'.
@@ -449,11 +450,11 @@ class GenJobs:
         self.deps = ag.Deps(model=model, engine=engine, measure=measure, slots=threading.Semaphore(RENDER_SLOTS),
                             clock=clock, sleep=sleep, cancelled=self._stopped, free=self._free, model_name=model_name,
                             call_usd=call_usd, model_ok=self._model_ok, model_down=self._model_down,
-                            engine_missing=self._engine_missing)
+                            engine_missing=self._engine_missing, walzer=walzer)
         self.cc_deps = ag.Deps(model=claude, engine=engine, measure=measure, slots=self.deps.slots, clock=clock, sleep=sleep,
                                cancelled=self._stopped, free=self._free, model_name=self._claude_name(),
                                call_usd=0.0, model_ok=self._claude_answered, model_down=self._claude_down,
-                               engine_missing=self._engine_missing)
+                               engine_missing=self._engine_missing, walzer=walzer)
         self.renders.mkdir(parents=True, exist_ok=True)
         self.recover()
         if autostart:
@@ -1437,9 +1438,10 @@ class GenJobs:
                   "bytes": len(outcome.wav), "sha256": digest(outcome.wav), "stems": stems}
         if got.get("stems_lowered_db"):  # the stems were written this many dB under the master's gain (asset_generate.trim)
             result["stems_lowered_db"] = got["stems_lowered_db"]
-        more = {"engine": "nkido", "model": got.get("model"), "prompt": got.get("prompt"), "source": got.get("source"),
+        engine = got.get("engine") or "nkido"
+        more = {"engine": engine, "model": got.get("model"), "prompt": got.get("prompt"), "source": got.get("source"),
                 "bpm": got.get("bpm"), "labels": [label for label, _ in outcome.stems], "measure": got.get("measure"),
-                "issues": got.get("issues"), "repairs": got.get("repairs"), "sources": ag.sources_for(lang),
+                "issues": got.get("issues"), "repairs": got.get("repairs"), "sources": ag.sources_for(lang, engine),
                 **({"remade": True} if got.get("remade") else {})}
         view = json.dumps({"lang": lang, "result": result, "more": more}, ensure_ascii=False)
         size, now = len(outcome.wav) + sum(s["bytes"] for s in stems), self.clock()

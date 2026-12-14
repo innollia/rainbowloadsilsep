@@ -1023,7 +1023,8 @@ def test_the_page_keeps_what_the_storage_changes_must_not_take_away():
         assert gone not in app, gone
     assert "const assets = [];" in app and "let game = Object.fromEntries(LANGS.map((l) => [l, TEXT[l].blankGame])), brief = ''" in app
     # a generated sound always shows its tracks: with no stems the master is the one track, and one track can be turned
-    assert "const hasTracks = (v) => v.engine === 'nkido' || (v.sound ? v.sound.stems.length : (v.stems || []).length) > 1;" in app
+    assert "const hasTracks = (v) => generated(v) || (v.sound ? v.sound.stems.length : (v.stems || []).length) > 1;" in app
+    assert "const generated = (v) => !!v && (v.engine === 'nkido' || v.engine === 'walzer');" in app
     assert "const multi = hasTracks(v)" in app and "stemsTouched = (a, v) => openAsset === a && hasTracks(v) &&" in app
 
 

@@ -148,7 +148,7 @@
            stage: "writing"|"rendering"|"checking"|"fixing", attempt, position, progress (0..1),
            error: {code, message}, refund: "none"|"pending"|"done", expires (epoch 초), result}
    result (받기 전) = {seconds, rate: 48000, channels, bits, bytes, sha256, stems: [{n, bytes, sha256}], stems_lowered_db?}
-   result (받은 뒤) = 위 + {engine: "nkido", model, prompt, source, bpm, stems[].label, measure,
+   result (받은 뒤) = 위 + {engine: "nkido"|"walzer", model, prompt, source, bpm, stems[].label, measure,
                           issues: [{id, level, value, limit}], repairs, sources: [{name, license, holder, use}]}
    ```
    - `forbidden`: 행은 있으나 주인이나 종류가 다르다. `gone`: 바이트를 지운 뒤의 흔적 행이며 `refund`가 `done`(환불됨), `pending`(환불이 아직 장부에 닿지 않음) 또는 `none`(받아 간 결과)이다. `unknown`: 행이 없다. 이 셋은 `{id, status, refund}`만 담고, `forbidden`과 `unknown`의 `refund`는 `none`이다.
@@ -169,7 +169,8 @@
 
 - **상태:** `queued -> running (writing -> rendering -> checking -> [fixing -> rendering -> checking] 최대 2번) -> done | failed | cancelled`. 바이트를 지우면 행은 `gone`이 된다.
 - **id:** 서버가 만든 128비트 난수. 폴더 이름으로도 쓴다.
-- **루프**(`asset_generate.run(job, deps, report)`), `REPAIRS = 2`, 모델 호출은 최대 3번:
+- **루프**(`asset_generate.run(job, deps, report)`), `REPAIRS = 2`, 모델 호출은 최대 3번(엔진 고르기 1번은 따로):
+  0. **엔진 고르기**(`pick_engine`). 음악만 Walzer(`asset_engine/walzer.py`, MIT, 실제 악기 소리)와 nkido 중에서 고른다. 효과음·환경음과 Walzer가 설치되지 않은 서버(`tools/setup_walzer.py`로 설치, `OLMUSE_GEN_WALZER=0`이면 끔)는 nkido다. 수정은 고칠 소리의 엔진을 따른다(source에 `walzerjs`가 있으면 Walzer). 그 밖에는 게임 이름과 스타일을 모델에 한 번 보여 톤앤매너로 고르게 하고, 프로세스 안 `PICKED`에 게임 스타일마다 한 번만 둔다. 고르기 호출이 실패하면 nkido다. 시안이 여럿이면 마지막 시안(`k == n`)은 반대 엔진이다. Walzer 작업은 시스템 글이 Walzer `docs/API.md`와 예제 곡이고 요청 글은 `walzer_text`다. 렌더는 Node `--permission`(Walzer 폴더와 자기 임시 폴더만 읽기, 임시 폴더만 쓰기, 자식 프로세스 금지)에서 하고, 루프 곡은 두 번 돌려 두 번째 판을 쓴다. Walzer 결과에는 stem이 없어 stem 2개 검사와 버스 수 검사, 박자 다시 맞추기 검사를 하지 않는다. 결과의 `engine`이 `walzer`이고 `sources`는 Walzer다.
   1. **묻기.** 작업마다 `sb.OpenRouter(key, model, effort="low", base_url=..., system=<asset_engine/akkado_guide.md>, timeout=min(120, 남은 시간))` 하나(`last_usage`가 인스턴스별이다). 추론 강도는 `low`로 고정한다. 기본 강도에서는 답이 잘리는 일이 있었고 요청당 시간이 2.7배였다(`tools/akkado_trial.py`로 잰 값). 스키마는 `tools/akkado_trial.py`의 `{source, seconds, bpm}`.
      - `sb.transient` 오류는 3초 뒤 한 번 다시 하고 시도로 세지 않는다. 다시 해도 같으면 `no_model`로 끝난다. 일시적이 아닌 공급자 오류(키, 크레딧, 모델 id나 인자에 대한 4xx)는 다시 하지 않고 `no_model`이다.
      - 쓸 수 없는 답(JSON 객체가 아님, 중간에 잘림, 비었거나 쓸 수 없는 source)은 시도 한 번이다. 다음 글은 패치를 보여 준 마지막 글에 "Your previous reply could not be used: <이유> Return the whole patch again."을 붙인다.

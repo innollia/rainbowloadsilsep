@@ -4,6 +4,8 @@
   const $ = (id) => document.getElementById(id);
   const { CATEGORIES, LICENSES } = window.STUDIO_DATA;
   const { PROFILES } = assetMeasure;
+  // A version the generator made, by either engine: it has the code that made it and can be changed from there.
+  const generated = (v) => !!v && (v.engine === 'nkido' || v.engine === 'walzer');
   // Groups belong to the project: a spec or the user can add, rename and remove them. kind says how a sound in it behaves.
   const KIND_OF = { ui: 'sfx', combat: 'sfx', char: 'sfx', env: 'amb', bgm: 'music' };
   const KINDS = ['sfx', 'amb', 'music'];
@@ -516,7 +518,7 @@ ${p.form}`,
     if (o.mode === 'revise') {
       const v = version(a);
       item.change = o.text;
-      item.base = v && v.engine === 'nkido' && v.source ? { source: v.source, seconds: v.seconds, bpm: v.bpm } : { facts: v ? filled(a, v).measure : null };
+      item.base = generated(v) && v.source ? { source: v.source, seconds: v.seconds, bpm: v.bpm } : { facts: v ? filled(a, v).measure : null };
     } else {
       const ref = referenceFor(a);
       if (ref && ref !== a) { const m = heard(ref).measure; item.style_ref = { name: nm(ref), seconds: m.seconds, loop: !!ref.loop, facts: m }; }
@@ -622,7 +624,7 @@ ${p.form}`,
   function stopSound() { playN++; playWait = null; halt(); markPlaying(); }
   // Whether a version has a tracks tab. A generated sound always does: with one stem, or with none (its master is then
   // shown as the one track). A legacy or brought-in sound does only when it has more than one track.
-  const hasTracks = (v) => v.engine === 'nkido' || (v.sound ? v.sound.stems.length : (v.stems || []).length) > 1;
+  const hasTracks = (v) => generated(v) || (v.sound ? v.sound.stems.length : (v.stems || []).length) > 1;
   // Whether the tracks tab of the open sound has a stem soloed, muted or turned up or down.
   const stemsTouched = (a, v) => openAsset === a && hasTracks(v) && Object.values(stemState).some((s) => s.mute || s.solo || s.gain !== 1);
   // Resolves true once the sound has started, false when it did not (overtaken, or its sound could not be read).
@@ -1661,7 +1663,7 @@ ${p.form}`,
     return row;
   }
   function sourceOf(a, v) {
-    if (v?.engine === 'nkido' && v.source) return String(v.source);
+    if (generated(v) && v.source) return String(v.source);
     if (a.source || v?.engine === 'import') return `// ${a.file || `${a.id}.wav`}\nsample("${a.id}.wav") |> out(%)`;
     return (a.layers || []).map((l) => {
       if (l.kind === 'bed') return `// ${stemName(l.stem)}\nnoise() |> lp(%, ${Math.round(l.cutoff * 8000)}) * ${l.gain} |> out(%)`;
@@ -2081,7 +2083,7 @@ ${p.form}`,
     gen.cancel([...assets]);
     // An account's board: everything goes to the trash.
     if (acct) { toTrash([...assets]); assets.length = 0; return; }
-    const made = assets.filter((a) => [...a.versions, ...a.drafts].some((v) => v.engine === 'nkido'));
+    const made = assets.filter((a) => [...a.versions, ...a.drafts].some((v) => generated(v)));
     for (const a of made) {
       if (!a.drafts.length) continue;
       const had = a.versions.length;
@@ -2107,7 +2109,7 @@ ${p.form}`,
   // file holds (every channel, at its own rate). It is decoded again only when it is heard.
   const importVersion = (bytes, note, a) => store.importVersion(bytes, { note: { key: note }, sources: assetStore.sourcesFor(a) });
   // What the user records for a brought-in sound (the export dialog) is the sources of its versions.
-  function creditSources(a) { if (a.imported) for (const v of [...a.versions, ...a.drafts]) if (v.engine !== 'nkido') v.sources = assetStore.importSources(a); }
+  function creditSources(a) { if (a.imported) for (const v of [...a.versions, ...a.drafts]) if (!generated(v)) v.sources = assetStore.importSources(a); }
   // Every way in ends here: picked files, a dropped folder, a zip, or an unzipped bundle.
   // Sizes are checked before anything is read, so a 10 GB file or a folder of photos cannot freeze the tab.
   const { LIMITS } = importer;
@@ -2644,7 +2646,7 @@ ${p.form}`,
   // bytes that were measured; everything else is decoded, brought to the chosen rate and encoded.
   async function exportBytes(a) {
     const v = heard(a), had = !!v.sound;
-    if (v.engine === 'nkido' && exportOpts.format === 'wav' && v.rate === exportOpts.rate && v.bits === exportOpts.bits) {
+    if (generated(v) && exportOpts.format === 'wav' && v.rate === exportOpts.rate && v.bits === exportOpts.bits) {
       const raw = await store.bytes(v.key).catch(() => null);
       if (raw) return raw;
     }
@@ -3112,7 +3114,7 @@ ${p.form}`,
   async function forget() { clearTimeout(saveTimer); gen.cancel([...assets, ...trash]); return await store.clear(); }
   // The visit after it finds nothing saved and opens on an empty board, as a first visit does. Sounds of the user's
   // own (made here, or brought in) go for good, trash included, so that is asked first.
-  const own = (a) => a.imported || [...a.versions, ...a.drafts].some((v) => v.engine === 'nkido');
+  const own = (a) => a.imported || [...a.versions, ...a.drafts].some((v) => generated(v));
   async function startBlank() {
     if (acct) { newBlank(); return; } // an account's board is not deleted: this computer moves to a new one (I)
     const n = [...assets, ...trash].filter(own).length;

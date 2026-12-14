@@ -663,7 +663,7 @@
       if (!m) m = { seconds: num(r.seconds) ?? 0 };
       return {
         id, at: wall(), note: w.n > 1 ? { key: 'draft', text: w.text || '', k: j.k } : w.mode === 'revise' && w.text ? w.text : { key: 'fromPrompt' },
-        engine: 'nkido', job: id, parent: w.mode === 'revise' && now ? now.id : null, draft: { k: j.k, n: w.n },
+        engine: r.engine === 'walzer' ? 'walzer' : 'nkido', job: id, parent: w.mode === 'revise' && now ? now.id : null, draft: { k: j.k, n: w.n },
         source: typeof r.source === 'string' ? r.source : null, seconds: num(r.seconds) ?? num(m.seconds) ?? 0, bpm: num(r.bpm),
         prompt: typeof r.prompt === 'string' ? r.prompt : null, model: typeof r.model === 'string' ? r.model : null,
         sources: Array.isArray(r.sources) ? r.sources : [],

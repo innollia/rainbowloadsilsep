@@ -30,6 +30,7 @@
 
   const LICENSES = [
     { name: 'nkido (Akkado, Cedar)', license: 'MIT', holder: 'Moritz Laass', use: L('Sound synthesis engine', '소리 합성 엔진') },
+    { name: 'Walzer', license: 'MIT', holder: 'Dominik Scholz', use: L('Music engine and bundled instrument samples (CC0, Unlicense)', '음악 엔진과 함께 든 악기 소리(CC0, Unlicense)') },
     { name: 'VCSL', license: 'CC0-1.0', holder: 'Versilian Studios', use: L('Instrument samples', '악기 샘플') },
     { name: 'Kenney Audio', license: 'CC0-1.0', holder: 'Kenney.nl', use: L('SFX source material', '효과음 재료') },
     { name: 'wasm-media-encoders', license: 'MIT', holder: 'arseneyr', use: L('OGG and MP3 export', 'OGG·MP3 내보내기') },

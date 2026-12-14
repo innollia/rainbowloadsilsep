@@ -1202,3 +1202,107 @@ def test_a_revision_that_retimes_a_pattern_is_named():
     found = ag.retimed(base, base.replace("[f2 a2] ~", "[f2 a2]"))     # a step dropped: every note moves
     assert len(found) == 1 and "pattern 1 went from 6 to 5 steps" in found[0]
     assert ag.retimed(base, base + '\nn"c3 ~" as w |> out(@)') == []   # a new part is not a re-timing
+
+
+# ---------- Walzer: music may be written for the other engine ----------
+SONG = 'import { sound, song } from "walzerjs";\nexport default song({ bpm: 120, bars: 1 }, { kick: sound("bd*4") });'
+
+
+class FakeWalzer:
+    """asset_engine.walzer for a test: renders any song as a two-second tone."""
+
+    def __init__(self, ok=True):
+        self.ok, self.calls = ok, []
+
+    def ready(self):
+        return self.ok
+
+    def is_walzer(self, source):
+        return "walzerjs" in source
+
+    def guide(self):
+        return "WALZER GUIDE"
+
+    def render(self, source, loop=False):
+        self.calls.append((source, loop))
+        rate, n = 48000, 96000
+        tone = (0.3 * np.sin(2 * np.pi * 220 * np.arange(n) / rate)).astype(np.float32)
+        buf = io.BytesIO()
+        sf.write(buf, np.stack([tone, tone], axis=1), rate, subtype="PCM_16", format="WAV")
+        return nkido.Rendered(wav=buf.getvalue(), rate=rate, channels=2, seconds=2.0)
+
+
+def walzer_go(script, walzer, project=None, **item_changes):
+    ag.PICKED.clear()
+    job = ag.Job(id="j1", project=project or PROJECT, item=item(**{"kind": "music", "id": "bgm", "seconds": 2,
+                                                                   "description": "a calm tune", **item_changes}))
+    model = ag.FakeModel(script)
+    deps = ag.Deps(model=lambda: model, engine=ag.FakeEngine(), measure=Lint(), free=lambda path: 10 ** 12,
+                   model_name="m", walzer=walzer)
+    return ag.run(job, deps, lambda **fields: None), model, deps
+
+
+def test_music_goes_to_the_engine_the_games_tone_picks_and_the_song_is_rendered_by_walzer():
+    walzer = FakeWalzer()
+    out, model, _ = walzer_go([{"engine": "walzer"}, {"source": SONG, "seconds": 2, "bpm": 120}], walzer)
+    assert out.status == "done" and out.result["engine"] == "walzer" and out.result["source"] == SONG
+    assert walzer.calls == [(SONG, False)] and "walzerjs" in model.prompts[1] and model.system == "WALZER GUIDE"
+    assert "tone and manner" in model.prompts[0]
+
+
+def test_the_engine_is_picked_once_per_game_style():
+    walzer = FakeWalzer()
+    walzer_go([{"engine": "nkido"}, GOOD], walzer)
+    job = ag.Job(id="j2", project=PROJECT, item=item(kind="music", id="bgm2", seconds=2))
+    model = ag.FakeModel([GOOD])
+    deps = ag.Deps(model=lambda: model, engine=ag.FakeEngine(), measure=Lint(), free=lambda path: 10 ** 12, walzer=walzer)
+    assert ag.pick_engine(job, deps, model) == "nkido" and model.prompts == []
+
+
+def test_the_last_of_several_drafts_takes_the_other_engine():
+    walzer = FakeWalzer()
+    ag.PICKED.clear()
+    model = ag.FakeModel([{"engine": "walzer"}])
+    deps = ag.Deps(model=lambda: model, engine=ag.FakeEngine(), measure=Lint(), walzer=walzer)
+    picks = [ag.pick_engine(ag.Job(id=f"j{k}", project=PROJECT, item=item(kind="music"), k=k, n=3), deps, model)
+             for k in (1, 2, 3)]
+    assert picks == ["walzer", "walzer", "nkido"]
+
+
+@pytest.mark.parametrize("kind,ready,base,expect", [
+    ("sfx", True, None, "nkido"),                        # sound effects stay with nkido
+    ("music", False, None, "nkido"),                     # Walzer not set up
+    ("music", True, {"source": SONG}, "walzer"),         # a change keeps the engine of what it changes
+    ("music", True, {"source": GOOD["source"]}, "nkido"),
+])
+def test_when_the_engine_is_not_asked_for(kind, ready, base, expect):
+    model = ag.FakeModel([])
+    deps = ag.Deps(model=lambda: model, engine=ag.FakeEngine(), measure=Lint(), walzer=FakeWalzer(ready))
+    job = ag.Job(id="j1", project=PROJECT, item=item(kind=kind, base=base))
+    assert ag.pick_engine(job, deps, model) == expect and model.prompts == []
+
+
+def test_a_choice_that_does_not_answer_falls_back_to_nkido():
+    ag.PICKED.clear()
+    model = ag.FakeModel([RuntimeError("down")])
+    deps = ag.Deps(model=lambda: model, engine=ag.FakeEngine(), measure=Lint(), walzer=FakeWalzer())
+    assert ag.pick_engine(ag.Job(id="j1", project=PROJECT, item=item(kind="music")), deps, model) == "nkido"
+    assert ag.PICKED == {}
+
+
+def test_a_walzer_error_goes_back_to_the_model():
+    class Broken(FakeWalzer):
+        def render(self, source, loop=False):
+            if len(self.calls) == 0:
+                self.calls.append(source)
+                raise nkido.RenderError("compile", "Line 2: sound is not defined", 2)
+            return super().render(source, loop)
+
+    out, model, _ = walzer_go([{"engine": "walzer"}, {"source": SONG, "seconds": 2}, {"source": SONG, "seconds": 2}],
+                              Broken())
+    assert out.status == "done" and "sound is not defined" in model.prompts[2]
+
+
+def test_walzer_sources_name_walzer():
+    assert ag.sources_for("ko", "walzer")[0]["name"] == "Walzer"
+    assert ag.sources_for("en")[0]["name"].startswith("nkido")

@@ -149,6 +149,7 @@ class Deps:
     board_accounts: object = ""            # OLMUSE_BOARD_ACCOUNTS: the emails that may sync; empty is every account
     claude: object = None                  # asset_generate.ClaudeCli: the model of the listed accounts
     claude_accounts: object = ""           # OLMUSE_GEN_CLAUDE_ACCOUNTS: emails made by `claude` without credits
+    walzer: object = None                  # asset_engine.walzer when set up (tools/setup_walzer.py): music may use it
 
 
 def listed(value) -> tuple:
@@ -365,7 +366,7 @@ class Api:
                                engine=deps.engine, measure=deps.measure, renders=deps.renders, temp=deps.temp,
                                limits=deps.limits, model_name=deps.model_name, clock=deps.clock, sleep=deps.sleep,
                                free=deps.free, workers=deps.workers, autostart=deps.autostart, claude=deps.claude,
-                               claude_accounts=listed(deps.claude_accounts))
+                               claude_accounts=listed(deps.claude_accounts), walzer=deps.walzer)
 
     def close(self):
         """Lets the lanes' threads go. The jobs and their store are stopped and closed by whoever made them."""
@@ -744,7 +745,9 @@ def real_deps(env=None, log_to=None) -> Deps:
         except BaseException:
             store.close()
             raise
-    return Deps(secret=secret, renders=renders, store=store, ledger=ledger,
+    from asset_engine import walzer as walzer_engine
+    walzer = None if fake or get("OLMUSE_GEN_WALZER") == "0" or not walzer_engine.ready() else walzer_engine
+    return Deps(secret=secret, renders=renders, store=store, ledger=ledger, walzer=walzer,
                 model=model, engine=engine, measure=ag.NodeLint(get("OLMUSE_NODE", "node")), limits=aj.Limits.from_env(env),
                 model_name=name, hosts=get("OLMUSE_API_HOSTS") or hosts_at(asset_token.api_port(env)),
                 origins=get("OLMUSE_API_ORIGINS", HOME), boards=boards, board_sync=sync,
