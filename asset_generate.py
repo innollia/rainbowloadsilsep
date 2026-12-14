@@ -1124,7 +1124,7 @@ CLAUDE_ENV_KEEP = ("PATH", "PATHEXT", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "CO
                    "NUMBER_OF_PROCESSORS", "LANG", "XDG_CONFIG_HOME", "CLAUDE_CONFIG_DIR", "HTTP_PROXY", "HTTPS_PROXY",
                    "NO_PROXY", "NODE_EXTRA_CA_CERTS")
 CLAUDE_ENV_SET = {"CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1", "DISABLE_AUTOUPDATER": "1"}
-CLAUDE_SIGNED_OUT = ("not logged in", "/login", "invalid api key", "oauth token", "authentication", "unauthorized",
+CLAUDE_SIGNED_OUT = ("not logged in", "/login", "invalid api key", "oauth token", "oauth session", "authenticat", "unauthorized",
                      "please log in", "401")
 CLAUDE_LIMIT = ("usage limit", "hit your limit", "limit reached", "rate limit", "rate_limit", "429")
 CLAUDE_BUSY = ("overloaded", "529", "500", "502", "503", "504", "timed out", "timeout", "econnreset", "enotfound",
