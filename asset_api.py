@@ -106,6 +106,7 @@ ROUTES = (  # path, methods, Api method, the rate it counts against, reads a bod
     ("/jobs", ["POST"], "make", "make", True, True),
     ("/jobs/status", ["POST"], "status", "status", True, True),
     ("/jobs/cancel", ["POST"], "cancel", "make", True, True),
+    ("/midi", ["POST"], "midi", "make", True, True),
     ("/jobs/{id}/sound", ["GET"], "sound", "sound", False, True),
     ("/jobs/{id}/stems/{n}", ["GET"], "stem", "sound", False, True),
     ("/boards", ["GET"], "boards", "board", False, True),
@@ -362,6 +363,7 @@ class Api:
         self.board_accounts = frozenset(listed(deps.board_accounts))  # in memory only
         self.seen: dict[str, dict[str, float]] = {}  # board -> device -> when it last synced; memory only
         self.seen_lock, self.up_since = threading.Lock(), deps.clock()
+        self.walzer = deps.walzer
         self.jobs = aj.GenJobs(aj.GenStore() if deps.store is None else deps.store, ledger=deps.ledger, model=deps.model,
                                engine=deps.engine, measure=deps.measure, renders=deps.renders, temp=deps.temp,
                                limits=deps.limits, model_name=deps.model_name, clock=deps.clock, sleep=deps.sleep,
@@ -506,6 +508,31 @@ class Api:
         if "request_id" in body:
             return self.jobs.cancel_request(who, body["request_id"])
         raise GenError(400, "bad_request", field="ids")
+
+    def midi(self, who, raw, said) -> Response:
+        """A MIDI file (the body) as a Walzer song and its render, free: no model is asked. The answer is one
+        octet stream: 4 bytes (big-endian) of the length of a JSON head {source, bpm, bars, seconds, tracks, dropped,
+        sources}, the head, then the WAV."""
+        from asset_engine import midi as midi_file
+        if self.walzer is None:
+            raise GenError(503, "no_engine")
+        try:
+            song = midi_file.to_song(raw, loop=said.get("loop") == "1", title=str(said.get("title") or "")[:80])
+        except midi_file.MidiError as exc:
+            raise GenError(400, "bad_midi", detail=str(exc)) from None
+        slots = self.jobs.deps.slots
+        if not slots.acquire(timeout=60):
+            raise GenError(503, "busy", retry_after=30)
+        try:
+            made = self.walzer.render(song["source"], said.get("loop") == "1")
+        except nkido.RenderError as exc:
+            log.warning("a MIDI song did not render: %s %s", exc.kind, exc.message[:200])
+            raise GenError(400, "bad_midi", detail="the song made from it did not render") from None
+        finally:
+            slots.release()
+        head = json.dumps({**song, "sources": ag.sources_for(who.lang, "walzer")}, ensure_ascii=True).encode()
+        return Response(len(head).to_bytes(4, "big") + head + made.wav, 200, {"Cache-Control": "no-store"},
+                        "application/octet-stream")
 
     def sound(self, who, raw, said) -> Response:
         return wav(self.jobs.sound(who, said["id"]), self.sleep)  # marked received in there, before the file is read

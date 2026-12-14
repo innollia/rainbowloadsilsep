@@ -1358,3 +1358,29 @@ def test_real_deps_reads_the_claude_list_and_its_settings(tmp_path, monkeypatch)
     defaults = read(OLMUSE_GEN_CLAUDE_ACCOUNTS="a@b.c").claude
     assert (defaults.model, defaults.size, defaults.command) == ("sonnet", 2, ["claude"])
     assert read(OLMUSE_GEN_CLAUDE_ACCOUNTS="a@b.c", OLMUSE_GEN_FAKE="1").claude is ag.FakeModel
+
+
+# ---------- a MIDI file as a Walzer song ----------
+def test_a_midi_file_comes_back_as_a_walzer_song_and_its_sound(bench):
+    import json as json_
+    from test_asset_generate import FakeWalzer
+    from midi_files import demo
+    walzer = FakeWalzer()
+    b = bench(walzer=walzer)
+    a = b.token()
+    got = b.post("/midi?loop=1&title=demo", token=a, content=demo())
+    assert got.status_code == 200 and got.headers["content-type"] == "application/octet-stream"
+    size = int.from_bytes(got.content[:4], "big")
+    head = json_.loads(got.content[4:4 + size])
+    assert got.content[4 + size:4 + size + 4] == b"RIFF"
+    assert head["bpm"] == 90 and head["bars"] == 2 and head["tracks"] == ["melody", "strings", "kit"]
+    assert head["sources"][0]["name"] == "Walzer" and "walzerjs" in head["source"]
+    assert walzer.calls == [(head["source"], True)]
+    bad = b.post("/midi", token=a, content=b"not midi")
+    assert refused(bad)[:2] == (400, "bad_midi") and "not a MIDI file" in bad.json()["error"]["message"]
+
+
+def test_without_walzer_a_midi_file_is_503(bench):
+    from midi_files import demo
+    b = bench()
+    assert refused(b.post("/midi", token=b.token(), content=demo()))[:2] == (503, "no_engine")

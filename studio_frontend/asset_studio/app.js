@@ -223,7 +223,7 @@ ${p.form}`,
       nameLabel: 'Name', guessed: 'Guessed, check it', licenseLater: 'License (fill in later)', holderLater: 'Holder', licenseOf: (n) => `License of ${n}`,
       originHead: 'Source', fillLeft: (n) => `${n} empty slot${n === 1 ? '' : 's'} to make.`, fillAll: 'Make all', filling: (n) => `Making ${n}`,
       likeThis: 'Drafts in this feel', likeName: (n) => `${n} (like)`, likeMade: (n) => `Making ${n} in this feel`, promptHead: 'AI prompt',
-      fromPrompt: 'Made from the prompt', importedNote: 'Brought in', fromBundle: 'From the bundle',
+      fromPrompt: 'Made from the prompt', importedNote: 'Brought in', midiNote: 'From a MIDI file', midiLogin: 'Sign in to bring in MIDI files: the server turns them into sound.', midiFailed: 'The MIDI file could not be turned into sound.', fromBundle: 'From the bundle',
       importing: (i, n) => `Bringing in ${i} of ${n}`, skipped: (n, why) => `Skipped ${n}: ${why}`,
       whyType: (n) => `${n} not sound files`, whyBig: (n) => `${n} over 50 MB or past 500 MB in all`, whyBad: (n) => `${n} could not be read`, whyMany: (n) => `${n} past the first 2000`,
       pruned: (n) => `Storage was full, so ${n} old discarded drafts were cleared.`, saveFull: 'Storage is full and the board could not be saved. Export a bundle to keep it.',
@@ -385,7 +385,7 @@ ${p.form}`,
       nameLabel: '이름', guessed: '대충 짐작한 분류니까 똑바로 확인해~', licenseLater: '라이선스 (나중에 적어도 돼요)', holderLater: '저작권자', licenseOf: (n) => `${n} 라이선스`,
       originHead: '출처', fillLeft: (n) => `만들 빈 칸 ${n}개야~`, fillAll: '모두 만들기', filling: (n) => `${n}개를 만드는 중`,
       likeThis: '이 느낌으로 시안', likeName: (n) => `${n} 느낌`, likeMade: (n) => `이 느낌으로 ${n}개 만들어 줄게~`, promptHead: 'AI 프롬프트',
-      fromPrompt: '프롬프트로 생성', importedNote: '직접 가져옴', fromBundle: '묶음에서 가져옴',
+      fromPrompt: '프롬프트로 생성', importedNote: '직접 가져옴', midiNote: 'MIDI 파일에서 만듦', midiLogin: 'MIDI 파일은 로그인해야 가져올 수 있어요. 서버가 소리로 바꿔요.', midiFailed: 'MIDI 파일을 소리로 바꾸지 못했어요.', fromBundle: '묶음에서 가져옴',
       importing: (i, n) => `가져오는 중 ${i}/${n}`, skipped: (n, why) => `${n}개 건너뜀: ${why}`,
       whyType: (n) => `소리 파일 아님 ${n}`, whyBig: (n) => `50MB 넘음·합계 500MB 넘음 ${n}`, whyBad: (n) => `읽지 못함 ${n}`, whyMany: (n) => `2000개 넘음 ${n}`,
       pruned: (n) => `저장 공간이 모자라서 옛날에 버린 시안 ${n}개는 치워 버렸어~`, saveFull: '저장 공간이 꽉 차서 자동 저장 못 했거든? 내보내기로 묶음부터 받아 둬~',
@@ -2072,6 +2072,8 @@ ${p.form}`,
 
   /* ---------- bringing existing work in ---------- */
   const { AUDIO, SPEC } = importer;
+  const MIDI = /\.(mid|midi)$/i;
+  const heardFile = (path) => AUDIO.test(path) || MIDI.test(path);
   const blank = (o) => ({ status: 'pending', versions: [], current: 0, drafts: [], pick: -1, chat: [], progress: 0, music: false, loop: false, layers: [], ...o });
   const takenIds = () => new Set(assets.map((a) => a.id));
   const base = (path) => path.split(/[\\/]/).pop();
@@ -2125,7 +2127,7 @@ ${p.form}`,
     let total = 0;
     for (const e of entries.filter((x) => !importer.junk(x.path))) {
       const zipped = /\.zip$/i.test(e.path), size = e.size || 0;
-      if (!zipped && !AUDIO.test(e.path) && !/\.(json|akkado)$/i.test(e.path)) { if (!/\.(md|txt|gd|tscn|tres|cfg|py|uplugin)$/i.test(e.path)) sk.type++; continue; }
+      if (!zipped && !heardFile(e.path) && !/\.(json|akkado)$/i.test(e.path)) { if (!/\.(md|txt|gd|tscn|tres|cfg|py|uplugin)$/i.test(e.path)) sk.type++; continue; }
       if (size > (zipped ? LIMITS.total : LIMITS.file) || total + size > LIMITS.total) { sk.big++; continue; }
       total += size;
       if (!zipped) { found.push(e); continue; }
@@ -2134,7 +2136,7 @@ ${p.form}`,
         sk.big += inside.skipped.filter((x) => x.why === 'big').length; sk.bad += inside.skipped.filter((x) => x.why === 'bad').length;
         for (const z of inside) {
           if (importer.junk(z.path)) continue;
-          if (AUDIO.test(z.path) || /\.(json|akkado)$/i.test(z.path)) found.push({ path: z.path, size: z.size, bytes: async () => z.bytes });
+          if (heardFile(z.path) || /\.(json|akkado)$/i.test(z.path)) found.push({ path: z.path, size: z.size, bytes: async () => z.bytes });
           else if (!/\.(md|txt|gd|tscn|tres|cfg|py|uplugin)$/i.test(z.path)) sk.type++;
         }
       } catch { sk.bad++; }
@@ -2148,32 +2150,47 @@ ${p.form}`,
       try { parsed = JSON.parse(new TextDecoder().decode(await spec.bytes())); } catch { /* not a bundle */ }
       if (parsed && Array.isArray(parsed.assets)) return openBundle(parsed, found, sk);
     }
-    let sounds = found.filter((e) => AUDIO.test(e.path));
+    let sounds = found.filter((e) => heardFile(e.path));
     sk.type += found.length - sounds.length;
     if (sounds.length > LIMITS.count) { sk.many += sounds.length - LIMITS.count; sounds = sounds.slice(0, LIMITS.count); }
     if (!sounds.length) { toast([t('nothingToImport'), skippedText(sk)].filter(Boolean).join(' · '), 5000); return; }
     return addSounds(sounds, sk);
+  }
+  // A MIDI file is turned into a Walzer song and its sound by the server (POST /midi, free: no model is asked). Its
+  // version is a Walzer one, so it can be changed by asking, like a generated sound. Bars loop: game music does.
+  async function midiVersion(bytes, title) {
+    const fail = (message) => Object.assign(new Error(message), { midi: true });
+    if (!gen.ready) throw fail(t('midiLogin'));
+    const r = await gen.call('POST', `/midi?loop=1&title=${encodeURIComponent(title)}`, bytes, { raw: true, bytes: true });
+    if (r.status !== 200 || !r.bytes || r.bytes.length < 8) throw fail(r.message || t('midiFailed'));
+    const b = r.bytes, n = ((b[0] << 24) | (b[1] << 16) | (b[2] << 8) | b[3]) >>> 0;
+    let head;
+    try { head = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))); } catch { throw fail(t('midiFailed')); }
+    const v = await importVersion(b.slice(4 + n), 'midiNote', { imported: true });
+    return { ...v, engine: 'walzer', source: String(head.source || ''), bpm: Number.isFinite(+head.bpm) ? +head.bpm : null, sources: Array.isArray(head.sources) ? head.sources : [] };
   }
   // One file at a time, with a breath between them so the progress can paint.
   const breathe = () => new Promise((r) => setTimeout(r, 0));
   async function addSounds(files, sk = tally()) {
     const dirs = files.map((f) => f.path.split('/')), root = dirs.every((d) => d.length > 1 && d[0] === dirs[0][0]) ? dirs[0][0] : '';
     const added = [];
-    let left = false, taken = null;
+    let left = false, taken = null, midiSaid = '';
     for (const [i, f] of files.entries()) {
       if (files.length > 1) { toast(t('importing', i + 1, files.length), 0); await breathe(); }
       try {
-        const v = await importVersion(await f.bytes(), 'importedNote', { imported: true }), path = root ? f.path.slice(root.length + 1) : f.path, secs = v.seconds;
+        const path = root ? f.path.slice(root.length + 1) : f.path, midi = MIDI.test(path);
+        const v = midi ? await midiVersion(await f.bytes(), importer.guessName(path)) : await importVersion(await f.bytes(), 'importedNote', { imported: true }), secs = v.seconds;
         if (!left) { nameBoard(root); left = true; taken = takenIds(); }
-        const guess = importer.guessCategory(path, secs), cat = fitCat(guess.cat), sure = guess.sure, name = importer.guessName(path);
+        const guess = importer.guessCategory(path, secs), sure = guess.sure && !midi, name = importer.guessName(path);
+        const cat = fitCat(midi && kindOf(fitCat(guess.cat)) !== 'music' ? 'bgm' : guess.cat);
         const loopy = kindOf(cat) !== 'sfx' || /loop/i.test(path);
         const a = blank({ id: makeId(name, cat, taken), name, cat, music: kindOf(cat) === 'music', loop: loopy, imported: true, file: f.path, license: '', holder: '', guessed: !sure, status: 'approved' });
         a.versions = [v]; a.current = 0;
         assets.push(a); added.push(a);
-      } catch { sk.bad++; }
+      } catch (err) { sk.bad++; if (err && err.midi) midiSaid = err.message; }
     }
     renderOpen();
-    report(added.length ? t('importedN', added.length) : t('nothingToImport'), sk);
+    report(added.length ? t('importedN', added.length) : midiSaid || t('nothingToImport'), sk);
     if (added.length) { importDialog(added); askJev(added); }
   }
   // An Akkado patch named <id>.akkado in the bundle makes that sound's version an nkido one with the patch as its
@@ -2779,7 +2796,7 @@ ${p.form}`,
       if (--budget.n < 0) break;
       const at = path ? `${path}/${name}` : name;
       if (h.kind === 'directory') { if (!/^\.|^node_modules$/.test(name) && !(!path && ENGINE_DIRS.test(name))) await readFolder(h, at, out, budget); continue; }
-      if (AUDIO.test(name) || (name === SPEC && (!path || path === 'OlmuseAudio'))) out.push(fileEntry(await h.getFile(), at));
+      if (heardFile(name) || (name === SPEC && (!path || path === 'OlmuseAudio'))) out.push(fileEntry(await h.getFile(), at));
     }
     if (path || out.some((e) => e.path === SPEC) || !out.some((e) => e.path === `OlmuseAudio/${SPEC}`)) return out;
     return out.map((e) => (e.path.startsWith('OlmuseAudio/') ? { ...e, path: e.path.slice('OlmuseAudio/'.length) } : e));
